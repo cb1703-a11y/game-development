@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <!-- Damit es auf dem iPhone richtig groß ist und man nicht aus Versehen zoomt -->
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <title>Sonar-Duell</title>
+
+  <!-- Infos, damit man das Spiel auf den Home-Bildschirm legen kann (Web-App) -->
+  <link rel="manifest" href="manifest.json">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Sonar-Duell">
+  <meta name="theme-color" content="#061a2b">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="icon" href="icon-192.png">
+
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Oben: Titel und ein Lämpchen, ob wir online sind -->
+  <header>
+    <h1>Sonar-Duell</h1>
+    <span id="lampe" class="lampe" title="Verbindung"></span>
+  </header>
+
+  <!-- ===== Bildschirm 1: Start ===== -->
+  <section id="start" class="bildschirm">
+    <p class="untertitel">Schiffe versenken für zwei Handys</p>
+    <div class="radar"></div>
+    <button id="knopfNeu" class="gross">Neues Spiel starten</button>
+    <div class="trenner">oder einem Spiel beitreten</div>
+    <div class="zeile">
+      <input id="codeEingabe" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters">
+      <button id="knopfBeitreten">Beitreten</button>
+    </div>
+  </section>
+
+  <!-- ===== Bildschirm 2: Warten auf Mitspieler ===== -->
+  <section id="warten" class="bildschirm">
+    <p>Dein Raum-Code:</p>
+    <div id="raumCode" class="raumcode">----</div>
+    <p class="klein">Schick den Link an deinen Mitspieler<br>oder sag ihm den Code.</p>
+    <button id="knopfTeilen" class="gross">Link teilen</button>
+    <p class="warte-text"><span class="puls"></span> Warte auf Mitspieler …</p>
+  </section>
+
+  <!-- ===== Bildschirm 3: Schiffe aufstellen ===== -->
+  <section id="aufstellen" class="bildschirm">
+    <p id="aufstellText" class="hinweis">Tippe ein Schiff an, dann ein Feld, um es zu verschieben.</p>
+    <div id="feldAufstellen" class="feld"></div>
+    <div class="zeile">
+      <button id="knopfZufall">Zufällig</button>
+      <button id="knopfDrehen">Drehen</button>
+    </div>
+    <button id="knopfBereit" class="gross">Bereit!</button>
+  </section>
+
+  <!-- ===== Bildschirm 4: Das Spiel ===== -->
+  <section id="spiel" class="bildschirm">
+    <p id="zugText" class="hinweis">…</p>
+    <p class="beschriftung">Gegnerisches Meer <span id="gegnerRest"></span></p>
+    <div id="feldGegner" class="feld"></div>
+    <p class="beschriftung">Deine Flotte <span id="meinRest"></span></p>
+    <div id="feldMein" class="feld klein"></div>
+  </section>
+
+  <!-- ===== Bildschirm 5: Ende ===== -->
+  <section id="ende" class="bildschirm">
+    <div id="endeBild" class="ende-bild"></div>
+    <h2 id="endeText">Gewonnen!</h2>
+    <p id="endeInfo" class="klein"></p>
+    <button id="knopfNochmal" class="gross">Nochmal spielen</button>
+  </section>
+
+  <!-- Kleine Meldungen unten am Rand -->
+  <div id="meldung" class="meldung"></div>
+
+  <!-- Die Programme: zuerst die MQTT-Bibliothek, dann unsere eigenen Dateien -->
+  <script src="lib/mqtt.min.js"></script>
+  <script src="netz.js"></script>
+  <script src="spiel.js"></script>
+</body>
+</html>

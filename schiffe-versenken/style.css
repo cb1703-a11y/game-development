@@ -1,0 +1,237 @@
+/* =====================================================================
+   style.css – So sieht das Spiel aus (Farben, Größen, Animationen)
+   Tipp: Ändert die Farben hier oben und schaut, was passiert!
+   ===================================================================== */
+:root {
+  --meer: #061a2b;        /* Hintergrund: tiefes Meer */
+  --meer-hell: #0c2c45;   /* Felder */
+  --linie: #15476b;       /* Gitterlinien */
+  --sonar: #2ee6c5;       /* Leuchtfarbe (türkis) */
+  --schiff: #8fa9bf;      /* Farbe der eigenen Schiffe */
+  --treffer: #ff7a2f;     /* Treffer (orange) */
+  --versenkt: #ff3355;    /* versenkt (rot) */
+  --text: #e6f4ff;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: radial-gradient(circle at 50% 0%, #0d3350 0%, var(--meer) 70%);
+  color: var(--text);
+  font-family: -apple-system, system-ui, "Segoe UI", sans-serif;
+  touch-action: manipulation;       /* kein Doppeltipp-Zoom */
+  user-select: none;
+  -webkit-user-select: none;
+  overscroll-behavior: none;
+}
+
+body {
+  /* Platz lassen für die "Kerbe" oben und den Balken unten am iPhone */
+  padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+header {
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 0 4px;
+}
+h1 {
+  margin: 0;
+  font-size: 26px;
+  letter-spacing: 2px;
+  color: var(--sonar);
+  text-shadow: 0 0 12px rgba(46, 230, 197, .6);
+}
+
+/* Das Lämpchen: grau = offline, türkis = online */
+.lampe {
+  width: 10px; height: 10px; border-radius: 50%;
+  background: #555;
+}
+.lampe.an { background: var(--sonar); box-shadow: 0 0 8px var(--sonar); }
+
+/* Jeder Bildschirm ist erst mal unsichtbar … */
+.bildschirm {
+  display: none;
+  width: 100%;
+  max-width: 440px;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+/* … nur der aktive wird gezeigt */
+.bildschirm.aktiv { display: flex; }
+
+.untertitel { opacity: .8; margin: 4px 0 0; }
+.klein { font-size: 14px; opacity: .8; }
+.hinweis { min-height: 2.4em; margin: 2px 0 0; font-size: 16px; }
+.beschriftung { margin: 2px 0 -4px; font-size: 14px; opacity: .85; }
+
+button {
+  font: inherit;
+  font-weight: 600;
+  color: var(--meer);
+  background: var(--sonar);
+  border: 0;
+  border-radius: 12px;
+  padding: 12px 18px;
+  cursor: pointer;
+}
+button:active { transform: scale(.96); }
+button:disabled { opacity: .4; }
+button.gross { width: 100%; font-size: 20px; padding: 16px; }
+
+.zeile { display: flex; gap: 10px; width: 100%; }
+.zeile > * { flex: 1; }
+
+input {
+  font: inherit;
+  font-size: 22px;
+  text-align: center;
+  letter-spacing: 6px;
+  text-transform: uppercase;
+  background: var(--meer-hell);
+  color: var(--text);
+  border: 2px solid var(--linie);
+  border-radius: 12px;
+  padding: 10px;
+  min-width: 0;
+}
+
+.trenner { opacity: .6; font-size: 14px; margin-top: 10px; }
+
+.raumcode {
+  font-size: 56px;
+  font-weight: 800;
+  letter-spacing: 12px;
+  color: var(--sonar);
+  text-shadow: 0 0 16px rgba(46, 230, 197, .6);
+}
+
+.warte-text { display: flex; align-items: center; gap: 10px; opacity: .85; }
+.puls {
+  width: 12px; height: 12px; border-radius: 50%;
+  background: var(--sonar);
+  animation: puls 1.2s infinite;
+}
+@keyframes puls {
+  0% { box-shadow: 0 0 0 0 rgba(46, 230, 197, .7); }
+  100% { box-shadow: 0 0 0 16px rgba(46, 230, 197, 0); }
+}
+
+/* Ein sich drehender Radar-Schirm als Deko auf dem Startbildschirm */
+.radar {
+  width: 180px; height: 180px; margin: 20px auto;
+  border-radius: 50%;
+  border: 2px solid var(--sonar);
+  background:
+    radial-gradient(circle, transparent 30%, rgba(46,230,197,.15) 31%, transparent 32%, transparent 62%, rgba(46,230,197,.15) 63%, transparent 64%),
+    conic-gradient(from 0deg, rgba(46,230,197,.55), transparent 25%);
+  animation: drehen 3s linear infinite;
+  box-shadow: 0 0 24px rgba(46, 230, 197, .3);
+}
+@keyframes drehen { to { transform: rotate(360deg); } }
+
+/* ===== Das Spielfeld: 10 x 10 Kästchen ===== */
+.feld {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 2px;
+  /* so groß wie möglich – aber beide Felder sollen auf den Bildschirm passen */
+  width: min(100%, 400px, 50vh);
+  aspect-ratio: 1;
+  padding: 4px;
+  background: var(--linie);
+  border-radius: 10px;
+}
+.feld.klein { width: min(62%, 250px, 21vh); gap: 1px; padding: 3px; }
+
+.zelle {
+  position: relative;
+  background: var(--meer-hell);
+  border-radius: 3px;
+}
+/* Zielen geht nur, wenn man dran ist */
+.feld.zielbar .zelle.leer { cursor: pointer; }
+.feld.zielbar .zelle.leer:active { background: #1d5a80; }
+.feld.zielbar { box-shadow: 0 0 0 2px var(--sonar), 0 0 18px rgba(46, 230, 197, .45); }
+
+/* Eigene Schiffe */
+.zelle.schiff { background: var(--schiff); }
+.zelle.ausgewaehlt { background: var(--sonar); }
+.zelle.falsch { background: var(--versenkt); }
+
+/* Daneben: ein Wasser-Ring */
+.zelle.wasser::after {
+  content: '';
+  position: absolute; inset: 30%;
+  border-radius: 50%;
+  border: 2px solid rgba(230, 244, 255, .45);
+}
+/* Treffer: ein glühender Punkt */
+.zelle.treffer::after {
+  content: '';
+  position: absolute; inset: 22%;
+  border-radius: 50%;
+  background: var(--treffer);
+  box-shadow: 0 0 8px var(--treffer);
+}
+/* Versenkt: das ganze Feld wird rot */
+.zelle.versenkt { background: var(--versenkt); }
+.zelle.versenkt::after {
+  content: '';
+  position: absolute; inset: 30%;
+  border-radius: 50%;
+  background: #2a0008;
+}
+/* Wartet auf Antwort vom Gegner */
+.zelle.zielt { animation: zielt .5s infinite alternate; }
+@keyframes zielt { to { background: var(--sonar); } }
+
+/* Kurze "Platsch"-Animation, wenn ein Schuss landet */
+.zelle.neu::before {
+  content: '';
+  position: absolute; inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--sonar);
+  animation: welle .6s ease-out forwards;
+}
+@keyframes welle { from { transform: scale(.2); opacity: 1; } to { transform: scale(2.2); opacity: 0; } }
+
+/* Ende-Bildschirm */
+.ende-bild { font-size: 90px; margin-top: 30px; }
+h2 { margin: 0; font-size: 36px; }
+
+/* Kleine Meldung unten */
+.meldung {
+  position: fixed;
+  left: 50%; bottom: calc(24px + env(safe-area-inset-bottom));
+  transform: translateX(-50%) translateY(30px);
+  background: rgba(12, 44, 69, .95);
+  border: 1px solid var(--sonar);
+  padding: 10px 16px;
+  border-radius: 12px;
+  opacity: 0;
+  transition: .3s;
+  pointer-events: none;
+  max-width: 90%;
+  text-align: center;
+}
+.meldung.zeigen { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* Wackeln, wenn etwas nicht geht */
+.wackeln { animation: wackeln .3s; }
+@keyframes wackeln {
+  25% { transform: translateX(-6px); }
+  75% { transform: translateX(6px); }
+}
