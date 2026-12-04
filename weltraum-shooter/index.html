@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Sternen-Patrouille</title>
+<!-- Damit man das Spiel auf dem iPhone "Zum Home-Bildschirm" hinzufügen kann
+     und es dann wie eine echte App im Vollbild startet: -->
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sternen-Patrouille">
+<meta name="theme-color" content="#05050f">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+  /* Das Aussehen der Webseite rund um das Spiel */
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #05050f;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: "Trebuchet MS", sans-serif;
+    overflow: hidden;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    /* Abstand zur "Notch" und zum unteren Rand beim iPhone */
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    box-sizing: border-box;
+  }
+  canvas {
+    /* Das Spielfeld passt sich der Fenstergröße an (auch auf dem Handy),
+       behält aber immer seine Form (480 breit : 720 hoch) */
+    width: min(100vw, 100dvh * 480 / 720);
+    height: min(100dvh, 100vw * 720 / 480);
+    border-radius: 8px;
+    box-shadow: 0 0 40px #3a2a8a;
+  }
+</style>
+</head>
+<body>
+<canvas id="spiel" width="480" height="720"></canvas>
+
+<script>
+// =====================================================================
+//   STERNEN-PATROUILLE  –  ein kleiner Weltraum-Shooter
+// =====================================================================
+//
+//   So funktioniert ein Spiel (ganz grob):
+//   Etwa 60 Mal pro Sekunde passiert immer das Gleiche:
+//     1. AKTUALISIEREN: Alles bewegt sich ein kleines Stück weiter
+//        (Schiff, Schüsse, Gegner) und wir prüfen, ob etwas zusammenstößt.
+//     2. ZEICHNEN: Wir malen das ganze Bild neu.
+//   Weil das so schnell geht, sieht es für uns wie eine flüssige Bewegung aus.
+//   Diese Wiederholung nennt man die "Spielschleife" (englisch: game loop).
+//
+//   TIPP: Ganz oben bei EINSTELLUNGEN kannst du gefahrlos Zahlen und
+//   Farben ändern. Datei speichern, Browser neu laden (F5) – fertig!
+// =====================================================================
+
+
+// ---------------------------------------------------------------------
+//   EINSTELLUNGEN  –  hier darfst du nach Herzenslust herumspielen!
+// ---------------------------------------------------------------------
+const EINSTELLUNGEN = {
+  // --- Dein Raumschiff ---
+  schiffTempo: 6,              // Wie schnell dein Schiff fliegt
+  schiffFarbe: "#4fd1ff",      // Farbe deines Schiffs (Hellblau)
+  leben: 3,                    // Mit wie vielen Leben du startest
+
+  // --- Schüsse ---
+  schussTempo: 10,             // Wie schnell deine Schüsse fliegen
+  schussFarbe: "#fff06a",      // Farbe der Schüsse (Gelb)
+  schussPause: 12,             // Wartezeit zwischen zwei Schüssen (kleiner = schneller feuern)
+
+  // --- Gegner ---
+  gegnerTempo: 1.6,            // Grundgeschwindigkeit der Gegner
+  gegnerAbstand: 55,           // Wie oft ein neuer Gegner kommt (kleiner = mehr Gegner)
+  gegnerFarben: ["#ff5c8a", "#ff9f43", "#a66bff"], // Zufällige Gegnerfarben
+  gegnerSchiessen: true,       // Dürfen Gegner zurückschießen? (true = ja, false = nein)
+
+  // --- Extras (Power-ups) ---
+  extraChance: 0.12,           // Wahrscheinlichkeit, dass ein Gegner ein Extra fallen lässt (0.12 = 12 %)
+  doppelschussDauer: 600,      // Wie lange der Doppelschuss hält (60 = 1 Sekunde)
+
+  // --- Schwierigkeit ---
+  punkteProLevel: 500,         // Nach wie vielen Punkten das nächste Level beginnt
+  schnellerProLevel: 0.25,     // Um wie viel die Gegner pro Level schneller werden
+
+  // --- Sonstiges ---
+  anzahlSterne: 120,           // Wie viele Sterne im Hintergrund funkeln
+  toeneAn: true,               // Soundeffekte an (true) oder aus (false)
+};
+
+
+// ---------------------------------------------------------------------
+//   VORBEREITUNG  –  die "Leinwand", auf die wir malen
+// ---------------------------------------------------------------------
+const leinwand = document.getElementById("spiel");
+const stift = leinwand.getContext("2d");   // Mit dem "stift" malen wir alles
+const BREITE = leinwand.width;    // 480 – so breit ist unser Spielfeld
+const HOEHE = leinwand.height;    // 720 – so hoch ist unser Spielfeld
+
+// Handys haben sehr feine Bildschirme. Damit nichts verschwommen aussieht,
+// malen wir intern mit mehr Pixeln, rechnen aber weiter mit 480 x 720.
+const SCHAERFE = Math.min(window.devicePixelRatio || 1, 3);
+leinwand.width = BREITE * SCHAERFE;
+leinwand.height = HOEHE * SCHAERFE;
+stift.scale(SCHAERFE, SCHAERFE);
+
+
+// ---------------------------------------------------------------------
+//   SPIELZUSTAND  –  alles, was sich das Spiel merken muss
+// ---------------------------------------------------------------------
+let modus = "start";       // "start" = Titelbild, "spielen", "vorbei" = Game Over
+let punkte = 0;
+let rekord = 0;            // bester Punktestand, bleibt im Browser gespeichert
+try { rekord = Number(localStorage.getItem("sternenRekord") || 0); } catch (e) {}
+let level = 1;
+let bildZaehler = 0;       // zählt jedes gemalte Bild hoch – praktisch als "Uhr"
+
+let schiff;                // dein Raumschiff
+let schuesse = [];         // Liste deiner Schüsse
+let gegnerSchuesse = [];   // Liste der Schüsse der Gegner
+let gegnerListe = [];      // Liste aller Gegner
+let extras = [];           // Liste der Power-ups
+let funken = [];           // Liste der Explosions-Funken
+let sterne = [];           // Liste der Hintergrund-Sterne
+let wackeln = 0;           // Bildschirm-Wackeln nach einem Treffer
+
+
+// ---------------------------------------------------------------------
+//   TASTATUR  –  welche Tasten sind gerade gedrückt?
+// ---------------------------------------------------------------------
+const tasten = {};
+window.addEventListener("keydown", (e) => {
+  tasten[e.code] = true;
+  // Leertaste/Pfeiltasten sollen die Seite nicht scrollen lassen
+  if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
+  // Enter oder Leertaste startet das Spiel
+  if ((e.code === "Enter" || e.code === "Space") && modus !== "spielen") neuesSpiel();
+});
+window.addEventListener("keyup", (e) => { tasten[e.code] = false; });
+
+// --- Für Handy/Tablet: Mit dem Finger ziehen bewegt das Schiff, es schießt automatisch ---
+let finger = null;
+function fingerPosition(e) {
+  const rahmen = leinwand.getBoundingClientRect();
+  const t = e.touches[0];
+  return {
+    x: (t.clientX - rahmen.left) / rahmen.width * BREITE,
+    y: (t.clientY - rahmen.top) / rahmen.height * HOEHE,
+  };
+}
+leinwand.addEventListener("touchstart", (e) => {
+  e.preventDefault();
+  if (modus !== "spielen") { neuesSpiel(); return; }
+  finger = fingerPosition(e);
+}, { passive: false });
+leinwand.addEventListener("touchmove", (e) => { e.preventDefault(); finger = fingerPosition(e); }, { passive: false });
+leinwand.addEventListener("touchend", () => { finger = null; });
+leinwand.addEventListener("mousedown", () => { if (modus !== "spielen") neuesSpiel(); });
+
+
+// ---------------------------------------------------------------------
+//   TÖNE  –  kleine Piepser, direkt vom Browser erzeugt (keine Dateien nötig)
+// ---------------------------------------------------------------------
+let tonGeraet = null;
+function ton(hoehe, dauer, art = "square", lautstaerke = 0.05) {
+  if (!EINSTELLUNGEN.toeneAn) return;
+  try {
+    if (!tonGeraet) tonGeraet = new (window.AudioContext || window.webkitAudioContext)();
+    const oszillator = tonGeraet.createOscillator();
+    const lautregler = tonGeraet.createGain();
+    oszillator.type = art;
+    oszillator.frequency.value = hoehe;
+    // Der Ton fällt am Ende etwas ab – klingt mehr nach "Piu!"
+    oszillator.frequency.exponentialRampToValueAtTime(hoehe / 3, tonGeraet.currentTime + dauer);
+    lautregler.gain.value = lautstaerke;
+    lautregler.gain.exponentialRampToValueAtTime(0.0001, tonGeraet.currentTime + dauer);
+    oszillator.connect(lautregler).connect(tonGeraet.destination);
+    oszillator.start();
+    oszillator.stop(tonGeraet.currentTime + dauer);
+  } catch (fehler) { /* Wenn Töne nicht gehen, spielen wir einfach leise weiter */ }
+}
+
+
+// ---------------------------------------------------------------------
+//   HILFSFUNKTIONEN
+// ---------------------------------------------------------------------
+
+// Eine Zufallszahl zwischen min und max
+function zufall(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+// Berühren sich zwei Dinge? Wir tun so, als wären beide Kreise:
+// Sind die Mittelpunkte näher als die beiden Radien zusammen, gibt es einen Treffer.
+function beruehren(a, b) {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  return Math.sqrt(dx * dx + dy * dy) < a.radius + b.radius;
+}
+
+// Lässt an einer Stelle bunte Funken in alle Richtungen fliegen
+function explosion(x, y, farbe, menge = 18) {
+  for (let i = 0; i < menge; i++) {
+    const richtung = zufall(0, Math.PI * 2);
+    const tempo = zufall(1, 5);
+    funken.push({
+      x, y,
+      vx: Math.cos(richtung) * tempo,
+      vy: Math.sin(richtung) * tempo,
+      leben: zufall(20, 40),
+      farbe,
+    });
+  }
+}
+
+
+// ---------------------------------------------------------------------
+//   NEUES SPIEL  –  alles auf Anfang
+// ---------------------------------------------------------------------
+function neuesSpiel() {
+  schiff = {
+    x: BREITE / 2,
+    y: HOEHE - 80,
+    radius: 16,
+    leben: EINSTELLUNGEN.leben,
+    nachladen: 0,         // zählt runter bis zum nächsten erlaubten Schuss
+    unverwundbar: 0,      // nach einem Treffer kurz blinken und geschützt sein
+    doppelschuss: 0,      // wie lange der Doppelschuss noch hält
+  };
+  schuesse = [];
+  gegnerSchuesse = [];
+  gegnerListe = [];
+  extras = [];
+  funken = [];
+  punkte = 0;
+  level = 1;
+  bildZaehler = 0;
+  modus = "spielen";
+  ton(600, 0.3, "triangle", 0.08);
+}
+
+// Am Anfang einmal die Sterne verteilen
+for (let i = 0; i < EINSTELLUNGEN.anzahlSterne; i++) {
+  sterne.push({
+    x: zufall(0, BREITE),
+    y: zufall(0, HOEHE),
+    tempo: zufall(0.3, 2.5),   // nahe Sterne sind schneller – das sieht nach Tiefe aus
+    groesse: zufall(0.5, 2),
+  });
+}
+
+
+// ---------------------------------------------------------------------
+//   GEGNER ERSCHAFFEN
+// ---------------------------------------------------------------------
+// Es gibt drei Sorten Gegner:
+//   "gerade"  – fliegt einfach nach unten
+//   "zickzack" – schlängelt sich hin und her
+//   "brocken" – großer, langsamer Felsbrocken, braucht 3 Treffer
+function neuerGegner() {
+  const sorten = ["gerade", "gerade", "zickzack"];
+  if (level >= 2) sorten.push("brocken");   // Brocken kommen erst ab Level 2
+  const sorte = sorten[Math.floor(Math.random() * sorten.length)];
+
+  const tempo = EINSTELLUNGEN.gegnerTempo + (level - 1) * EINSTELLUNGEN.schnellerProLevel;
+  const gegner = {
+    sorte,
+    x: zufall(30, BREITE - 30),
+    y: -30,
+    startX: 0,
+    radius: 16,
+    tempo: tempo * zufall(0.8, 1.2),
+    farbe: EINSTELLUNGEN.gegnerFarben[Math.floor(Math.random() * EINSTELLUNGEN.gegnerFarben.length)],
+    treffer: 1,                       // wie viele Treffer er aushält
+    punkte: 100,
+    schussUhr: zufall(60, 180),       // wann er das nächste Mal schießt
+    drehung: 0,
+  };
+  gegner.startX = gegner.x;
+
+  if (sorte === "zickzack") {
+    gegner.punkte = 150;
+    gegner.startX = zufall(70, BREITE - 70);
+  }
+  if (sorte === "brocken") {
+    gegner.radius = 28;
+    gegner.tempo *= 0.55;
+    gegner.treffer = 3;
+    gegner.punkte = 300;
+    gegner.farbe = "#9a8c7a";
+  }
+  gegnerListe.push(gegner);
+}
+
+
+// ---------------------------------------------------------------------
+//   1. AKTUALISIEREN  –  alles bewegt sich ein Stückchen
+// ---------------------------------------------------------------------
+function aktualisieren() {
+  bildZaehler++;
+
+  // --- Sterne rieseln nach unten (auch auf dem Titelbild) ---
+  for (const stern of sterne) {
+    stern.y += stern.tempo;
+    if (stern.y > HOEHE) { stern.y = 0; stern.x = zufall(0, BREITE); }
+  }
+
+  // --- Funken fliegen auseinander und verblassen ---
+  for (const f of funken) {
+    f.x += f.vx;
+    f.y += f.vy;
+    f.vx *= 0.96;   // werden langsamer
+    f.vy *= 0.96;
+    f.leben--;
+  }
+  funken = funken.filter((f) => f.leben > 0);
+
+  if (wackeln > 0) wackeln--;
+
+  // Alles Weitere passiert nur, während wirklich gespielt wird
+  if (modus !== "spielen") return;
+
+  // --- Raumschiff steuern (Pfeiltasten oder WASD) ---
+  const t = EINSTELLUNGEN.schiffTempo;
+  if (tasten["ArrowLeft"] || tasten["KeyA"]) schiff.x -= t;
+  if (tasten["ArrowRight"] || tasten["KeyD"]) schiff.x += t;
+  if (tasten["ArrowUp"] || tasten["KeyW"]) schiff.y -= t;
+  if (tasten["ArrowDown"] || tasten["KeyS"]) schiff.y += t;
+
+  // Steuerung mit dem Finger: Schiff gleitet zum Finger (etwas darüber, damit man es sieht)
+  if (finger) {
+    schiff.x += (finger.x - schiff.x) * 0.25;
+    schiff.y += (finger.y - 70 - schiff.y) * 0.25;
+  }
+
+  // Schiff darf nicht aus dem Bild fliegen
+  schiff.x = Math.max(20, Math.min(BREITE - 20, schiff.x));
+  schiff.y = Math.max(HOEHE / 3, Math.min(HOEHE - 30, schiff.y));
+
+  // --- Schießen (Leertaste – oder automatisch, wenn ein Finger auf dem Bildschirm ist) ---
+  if (schiff.nachladen > 0) schiff.nachladen--;
+  if ((tasten["Space"] || finger) && schiff.nachladen === 0) {
+    if (schiff.doppelschuss > 0) {
+      schuesse.push({ x: schiff.x - 10, y: schiff.y - 10, radius: 4 });
+      schuesse.push({ x: schiff.x + 10, y: schiff.y - 10, radius: 4 });
+    } else {
+      schuesse.push({ x: schiff.x, y: schiff.y - 18, radius: 4 });
+    }
+    schiff.nachladen = EINSTELLUNGEN.schussPause;
+    ton(900, 0.1);
+  }
+  if (schiff.unverwundbar > 0) schiff.unverwundbar--;
+  if (schiff.doppelschuss > 0) schiff.doppelschuss--;
+
+  // --- Deine Schüsse fliegen nach oben ---
+  for (const s of schuesse) s.y -= EINSTELLUNGEN.schussTempo;
+  schuesse = schuesse.filter((s) => s.y > -10);   // weg damit, wenn sie oben raus sind
+
+  // --- Neue Gegner tauchen auf (mit jedem Level etwas öfter) ---
+  const abstand = Math.max(18, EINSTELLUNGEN.gegnerAbstand - (level - 1) * 5);
+  if (bildZaehler % abstand === 0) neuerGegner();
+
+  // --- Gegner bewegen ---
+  for (const g of gegnerListe) {
+    g.y += g.tempo;
+    g.drehung += 0.03;
+    if (g.sorte === "zickzack") {
+      g.x = g.startX + Math.sin(g.y / 40) * 60;   // Sinus = schöne Wellenbewegung
+    }
+    // Gegner schießen ab und zu zurück
+    if (EINSTELLUNGEN.gegnerSchiessen && g.sorte !== "brocken") {
+      g.schussUhr--;
+      if (g.schussUhr <= 0 && g.y > 0 && g.y < HOEHE / 2) {
+        gegnerSchuesse.push({ x: g.x, y: g.y + 14, radius: 5, tempo: g.tempo + 3 });
+        g.schussUhr = zufall(120, 240) - level * 8;
+      }
+    }
+  }
+
+  // --- Gegner-Schüsse fliegen nach unten ---
+  for (const s of gegnerSchuesse) s.y += s.tempo;
+  gegnerSchuesse = gegnerSchuesse.filter((s) => s.y < HOEHE + 10);
+
+  // --- Extras fallen langsam nach unten ---
+  for (const e of extras) e.y += 2;
+  extras = extras.filter((e) => e.y < HOEHE + 20);
+
+  // --- TREFFER PRÜFEN: Deine Schüsse gegen Gegner ---
+  for (const s of schuesse) {
+    for (const g of gegnerListe) {
+      if (g.treffer > 0 && !s.weg && beruehren(s, g)) {
+        s.weg = true;                // Schuss ist verbraucht
+        g.treffer--;
+        if (g.treffer === 0) {
+          // Gegner zerstört!
+          punkte += g.punkte;
+          explosion(g.x, g.y, g.farbe, g.sorte === "brocken" ? 35 : 18);
+          ton(150, 0.25, "sawtooth", 0.06);
+          // Vielleicht lässt er ein Extra fallen?
+          if (Math.random() < EINSTELLUNGEN.extraChance) {
+            const sorte = Math.random() < 0.5 ? "doppel" : "leben";
+            extras.push({ x: g.x, y: g.y, radius: 12, sorte });
+          }
+        } else {
+          explosion(s.x, s.y, "#ffffff", 5);   // kleiner Funke am Brocken
+          ton(300, 0.05);
+        }
+      }
+    }
+  }
+  schuesse = schuesse.filter((s) => !s.weg);
+
+  // Gegner, die zerstört oder unten raus sind, verschwinden
+  gegnerListe = gegnerListe.filter((g) => g.treffer > 0 && g.y < HOEHE + 40);
+
+  // --- TREFFER PRÜFEN: Gegner oder Gegner-Schüsse gegen dein Schiff ---
+  if (schiff.unverwundbar === 0) {
+    for (const g of gegnerListe) {
+      if (beruehren(g, schiff)) { g.treffer = 0; explosion(g.x, g.y, g.farbe); schiffGetroffen(); break; }
+    }
+    for (const s of gegnerSchuesse) {
+      if (beruehren(s, schiff)) { s.weg = true; schiffGetroffen(); break; }
+    }
+    gegnerListe = gegnerListe.filter((g) => g.treffer > 0);
+    gegnerSchuesse = gegnerSchuesse.filter((s) => !s.weg);
+  }
+
+  // --- Extras einsammeln ---
+  for (const e of extras) {
+    if (beruehren(e, schiff)) {
+      e.weg = true;
+      if (e.sorte === "doppel") schiff.doppelschuss = EINSTELLUNGEN.doppelschussDauer;
+      if (e.sorte === "leben") schiff.leben++;
+      ton(1200, 0.3, "triangle", 0.08);
+    }
+  }
+  extras = extras.filter((e) => !e.weg);
+
+  // --- Nächstes Level? ---
+  const neuesLevel = 1 + Math.floor(punkte / EINSTELLUNGEN.punkteProLevel);
+  if (neuesLevel > level) {
+    level = neuesLevel;
+    ton(500, 0.5, "triangle", 0.08);
+  }
+}
+
+// Was passiert, wenn dein Schiff getroffen wird
+function schiffGetroffen() {
+  schiff.leben--;
+  schiff.unverwundbar = 120;   // 2 Sekunden Schutz
+  wackeln = 20;
+  explosion(schiff.x, schiff.y, EINSTELLUNGEN.schiffFarbe, 25);
+  ton(100, 0.5, "sawtooth", 0.1);
+
+  if (schiff.leben <= 0) {
+    modus = "vorbei";
+    explosion(schiff.x, schiff.y, "#ffffff", 60);
+    if (punkte > rekord) {
+      rekord = punkte;
+      try { localStorage.setItem("sternenRekord", rekord); } catch (e) {}
+    }
+  }
+}
+
+
+// ---------------------------------------------------------------------
+//   2. ZEICHNEN  –  das ganze Bild neu malen
+// ---------------------------------------------------------------------
+function zeichnen() {
+  stift.save();
+
+  // Bildschirm wackeln lassen, wenn wir getroffen wurden
+  if (wackeln > 0) stift.translate(zufall(-5, 5), zufall(-5, 5));
+
+  // --- Hintergrund: dunkler Weltraum ---
+  stift.fillStyle = "#070718";
+  stift.fillRect(-10, -10, BREITE + 20, HOEHE + 20);
+
+  // --- Sterne ---
+  for (const stern of sterne) {
+    stift.fillStyle = `rgba(255,255,255,${stern.tempo / 2.5})`;   // schnelle Sterne leuchten heller
+    stift.fillRect(stern.x, stern.y, stern.groesse, stern.groesse);
+  }
+
+  if (modus === "spielen" || modus === "vorbei") {
+    // --- Extras ---
+    for (const e of extras) zeichneExtra(e);
+
+    // --- Gegner ---
+    for (const g of gegnerListe) zeichneGegner(g);
+
+    // --- Deine Schüsse ---
+    stift.fillStyle = EINSTELLUNGEN.schussFarbe;
+    for (const s of schuesse) stift.fillRect(s.x - 2, s.y - 8, 4, 16);
+
+    // --- Gegner-Schüsse ---
+    stift.fillStyle = "#ff4d4d";
+    for (const s of gegnerSchuesse) {
+      stift.beginPath();
+      stift.arc(s.x, s.y, s.radius, 0, Math.PI * 2);
+      stift.fill();
+    }
+
+    // --- Dein Schiff (blinkt, wenn es gerade geschützt ist) ---
+    if (modus === "spielen" && Math.floor(schiff.unverwundbar / 6) % 2 === 0) zeichneSchiff();
+  }
+
+  // --- Funken ---
+  for (const f of funken) {
+    stift.globalAlpha = f.leben / 40;
+    stift.fillStyle = f.farbe;
+    stift.fillRect(f.x - 2, f.y - 2, 4, 4);
+  }
+  stift.globalAlpha = 1;
+
+  stift.restore();
+
+  // --- Texte obendrauf ---
+  if (modus === "start") zeichneTitel();
+  if (modus === "spielen") zeichneAnzeige();
+  if (modus === "vorbei") zeichneSpielVorbei();
+}
+
+// Dein Raumschiff: ein Pfeil mit Flügeln und flackerndem Antrieb
+function zeichneSchiff() {
+  const x = schiff.x, y = schiff.y;
+
+  // Antriebsflamme (flackert durch Zufall)
+  stift.fillStyle = "#ff9f43";
+  stift.beginPath();
+  stift.moveTo(x - 6, y + 14);
+  stift.lineTo(x, y + 22 + zufall(0, 10));
+  stift.lineTo(x + 6, y + 14);
+  stift.fill();
+
+  // Rumpf
+  stift.fillStyle = EINSTELLUNGEN.schiffFarbe;
+  stift.beginPath();
+  stift.moveTo(x, y - 20);        // Spitze
+  stift.lineTo(x + 18, y + 14);   // rechter Flügel
+  stift.lineTo(x, y + 6);         // Mitte hinten
+  stift.lineTo(x - 18, y + 14);   // linker Flügel
+  stift.closePath();
+  stift.fill();
+
+  // Cockpit-Fenster
+  stift.fillStyle = "#ffffff";
+  stift.beginPath();
+  stift.arc(x, y - 4, 4, 0, Math.PI * 2);
+  stift.fill();
+
+  // Goldener Rand, wenn der Doppelschuss aktiv ist
+  if (schiff.doppelschuss > 0) {
+    stift.strokeStyle = "#fff06a";
+    stift.lineWidth = 2;
+    stift.beginPath();
+    stift.arc(x, y, 26, 0, Math.PI * 2);
+    stift.stroke();
+  }
+}
+
+// Die Gegner sehen je nach Sorte anders aus
+function zeichneGegner(g) {
+  stift.save();
+  stift.translate(g.x, g.y);
+  stift.fillStyle = g.farbe;
+
+  if (g.sorte === "brocken") {
+    // Ein unförmiger, sich drehender Felsbrocken
+    stift.rotate(g.drehung);
+    stift.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const winkel = (i / 8) * Math.PI * 2;
+      const r = g.radius * (i % 2 === 0 ? 1 : 0.78);
+      stift.lineTo(Math.cos(winkel) * r, Math.sin(winkel) * r);
+    }
+    stift.closePath();
+    stift.fill();
+    // Krater
+    stift.fillStyle = "#6e6458";
+    stift.beginPath(); stift.arc(-6, -5, 5, 0, Math.PI * 2); stift.fill();
+    stift.beginPath(); stift.arc(8, 6, 4, 0, Math.PI * 2); stift.fill();
+  } else {
+    // Ein Alien-Flitzer: nach unten zeigendes Dreieck mit Auge
+    stift.beginPath();
+    stift.moveTo(0, 16);
+    stift.lineTo(16, -12);
+    stift.lineTo(-16, -12);
+    stift.closePath();
+    stift.fill();
+    // Das Auge
+    stift.fillStyle = "#ffffff";
+    stift.beginPath(); stift.arc(0, -3, 5, 0, Math.PI * 2); stift.fill();
+    stift.fillStyle = "#000000";
+    stift.beginPath(); stift.arc(0, -2, 2.5, 0, Math.PI * 2); stift.fill();
+  }
+  stift.restore();
+}
+
+// Extras: "2" für Doppelschuss, Herz-Symbol für ein Extraleben
+function zeichneExtra(e) {
+  const pulsieren = 1 + Math.sin(bildZaehler / 6) * 0.15;
+  stift.fillStyle = e.sorte === "doppel" ? "#fff06a" : "#ff5c8a";
+  stift.beginPath();
+  stift.arc(e.x, e.y, e.radius * pulsieren, 0, Math.PI * 2);
+  stift.fill();
+  stift.fillStyle = "#070718";
+  stift.font = "bold 14px sans-serif";
+  stift.textAlign = "center";
+  stift.textBaseline = "middle";
+  stift.fillText(e.sorte === "doppel" ? "2x" : "♥", e.x, e.y + 1);
+}
+
+// Punkte, Leben und Level am oberen Rand
+function zeichneAnzeige() {
+  stift.fillStyle = "#ffffff";
+  stift.font = "bold 18px 'Trebuchet MS', sans-serif";
+  stift.textBaseline = "top";
+  stift.textAlign = "left";
+  stift.fillText("Punkte: " + punkte, 12, 12);
+  stift.textAlign = "center";
+  stift.fillText("Level " + level, BREITE / 2, 12);
+  stift.textAlign = "right";
+  stift.fillStyle = "#ff5c8a";
+  stift.fillText("♥".repeat(Math.max(0, schiff.leben)), BREITE - 12, 12);
+}
+
+// Hilfsfunktion: Text in die Mitte schreiben
+function mittigerText(text, y, groesse, farbe) {
+  stift.fillStyle = farbe;
+  stift.font = `bold ${groesse}px 'Trebuchet MS', sans-serif`;
+  stift.textAlign = "center";
+  stift.textBaseline = "middle";
+  stift.fillText(text, BREITE / 2, y);
+}
+
+function zeichneTitel() {
+  mittigerText("STERNEN-", HOEHE / 2 - 120, 48, "#4fd1ff");
+  mittigerText("PATROUILLE", HOEHE / 2 - 70, 48, "#a66bff");
+  mittigerText("Pfeiltasten / WASD = fliegen", HOEHE / 2 + 10, 18, "#ffffff");
+  mittigerText("Leertaste = schießen", HOEHE / 2 + 38, 18, "#ffffff");
+  mittigerText("Handy: Finger ziehen", HOEHE / 2 + 66, 18, "#ffffff");
+  // Blinkender Hinweis
+  if (Math.floor(bildZaehler / 30) % 2 === 0) {
+    mittigerText("Leertaste oder Tippen zum Starten", HOEHE / 2 + 140, 20, "#fff06a");
+  }
+  if (rekord > 0) mittigerText("Rekord: " + rekord, HOEHE - 40, 16, "#aaaaaa");
+}
+
+function zeichneSpielVorbei() {
+  mittigerText("SPIEL VORBEI", HOEHE / 2 - 60, 44, "#ff5c8a");
+  mittigerText("Punkte: " + punkte, HOEHE / 2, 24, "#ffffff");
+  mittigerText("Rekord: " + rekord, HOEHE / 2 + 34, 20, "#aaaaaa");
+  if (Math.floor(bildZaehler / 30) % 2 === 0) {
+    mittigerText("Leertaste oder Tippen für neue Runde", HOEHE / 2 + 110, 20, "#fff06a");
+  }
+}
+
+
+// ---------------------------------------------------------------------
+//   DIE SPIELSCHLEIFE  –  das Herz des Spiels
+// ---------------------------------------------------------------------
+// requestAnimationFrame sagt dem Browser: "Ruf mich beim nächsten Bild wieder auf!"
+// So laufen aktualisieren() und zeichnen() etwa 60 Mal pro Sekunde.
+function spielschleife() {
+  aktualisieren();
+  zeichnen();
+  requestAnimationFrame(spielschleife);
+}
+spielschleife();   // Los geht's!
+
+// Damit das Spiel auch ohne Internet startet (wenn es auf dem Home-Bildschirm liegt),
+// merkt sich ein kleiner Helfer ("Service Worker") die Spieldateien.
+try {
+  if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+} catch (e) { /* manche Umgebungen erlauben das nicht – egal */ }
+</script>
+</body>
+</html>
