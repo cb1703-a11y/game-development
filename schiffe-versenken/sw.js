@@ -1,0 +1,26 @@
+// sw.js – der "Service Worker"
+// Er merkt sich die Spieldateien, damit die App auf dem Home-Bildschirm
+// schnell startet. Regel: Erst im Internet nach der neuesten Version
+// schauen – nur wenn das nicht klappt, die gemerkte Version nehmen.
+const SPEICHER = 'sonar-duell-v1';
+const DATEIEN = ['./', 'index.html', 'style.css', 'spiel.js', 'netz.js', 'lib/mqtt.min.js', 'manifest.json', 'icon-192.png'];
+
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(SPEICHER).then(c => c.addAll(DATEIEN)));
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
+
+self.addEventListener('fetch', e => {
+  if (e.request.method !== 'GET') return;
+  e.respondWith(
+    fetch(e.request)
+      .then(antwort => {
+        const kopie = antwort.clone();
+        caches.open(SPEICHER).then(c => c.put(e.request, kopie));
+        return antwort;
+      })
+      .catch(() => caches.match(e.request, { ignoreSearch: true }))
+  );
+});
